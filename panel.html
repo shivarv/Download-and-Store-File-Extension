@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Text to File Saver</title>
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <h1>Text to File Saver</h1>
+
+  <label for="content">Text</label>
+  <textarea id="content" placeholder="Paste your text here…" spellcheck="false"></textarea>
+
+  <div class="row">
+    <div class="grow">
+      <label for="filename">File name</label>
+      <input id="filename" type="text" placeholder="my-notes" autocomplete="off" />
+    </div>
+    <div>
+      <label for="ext">Extension</label>
+      <select id="ext"></select>
+    </div>
+  </div>
+
+  <div id="customExtRow" class="hidden">
+    <label for="customExt">Custom extension</label>
+    <input id="customExt" type="text" placeholder="e.g. toml" autocomplete="off" />
+  </div>
+
+  <fieldset>
+    <legend>Destination</legend>
+    <div id="destLabel" class="dest">Not set</div>
+    <div class="row">
+      <button id="chooseFolder" type="button" class="secondary">Choose folder…</button>
+      <button id="clearFolder" type="button" class="secondary">Use default</button>
+    </div>
+    <label for="fallbackSub" class="small">Default (no folder chosen): Downloads/</label>
+    <input id="fallbackSub" type="text" placeholder="TextSaver" autocomplete="off" />
+  </fieldset>
+
+  <label class="check">
+    <input id="overwrite" type="checkbox" /> Overwrite if a file with that name exists
+  </label>
+  <label class="check">
+    <input id="clearAfter" type="checkbox" /> Clear text after saving
+  </label>
+
+  <button id="save" type="button" class="primary">Save</button>
+  <div id="status" role="status"></div>
+
+  <script src="idb.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

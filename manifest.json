@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Text to File Saver",
+  "version": "1.0.0",
+  "description": "Paste text, name the file, pick an extension and save it straight into a folder you choose.",
+  "permissions": ["storage", "downloads", "sidePanel"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Text to File Saver"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
