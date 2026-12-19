@@ -16,6 +16,19 @@ Paste text, type a file name, pick an extension, click **Save**. The file is wri
 3. Pick an **Extension**. The last one you used is remembered. Choose **Custom…** for any other extension.
 4. Click **Save** (or press ⌘S / Ctrl+S).
 
+### Open and edit an existing file
+
+- **Search box**: type part of a file name to find files in your chosen folder and its subfolders, up to 4 levels deep. Hidden files and folders such as `node_modules` and `.git` are skipped. Click a result, or press Enter to open the first one.
+- **Open file…**: pick any file on your computer.
+
+The file's text, name and extension fill the form, and a blue bar shows which file you're editing. Then:
+
+- **Save changes to <file>** (or ⌘S / Ctrl+S) writes your edits back to that same file. If something else changed the file after you opened it, you're asked before it's overwritten.
+- **Save as new file** saves a copy using the name, extension and destination in the form.
+- **Close** stops editing. You're asked first if you have unsaved changes.
+
+The open file is remembered if you close the panel.
+
 ### Destination
 
 - **Choose folder…** opens a folder dialog that starts on your Desktop. Pick or create a folder there (for example `Desktop/TextSaver`). Chrome remembers it, and later saves go there with no dialog.

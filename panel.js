@@ -19,12 +19,17 @@ const els = {
   customExtRow: $('customExtRow'), customExt: $('customExt'),
   destLabel: $('destLabel'), chooseFolder: $('chooseFolder'), clearFolder: $('clearFolder'),
   fallbackSub: $('fallbackSub'), overwrite: $('overwrite'), clearAfter: $('clearAfter'),
-  save: $('save'), status: $('status'),
+  save: $('save'), saveChanges: $('saveChanges'), status: $('status'),
+  search: $('search'), openFile: $('openFile'), results: $('results'),
+  editing: $('editing'), editingName: $('editingName'), closeFile: $('closeFile'),
 };
 
 // Kept in memory so Save can ask for permission right away, while the click
 // still counts as a user gesture.
 let dirHandle = null;
+
+// The file currently open for editing: { handle, path, lastModified }.
+let openFile = null;
 
 // ---------- helpers ----------
 
@@ -102,6 +107,8 @@ async function init() {
 
   try {
     dirHandle = (await idb.get('dirHandle')) || null;
+    const saved = await idb.get('openFile');
+    if (saved?.handle) setOpenFile(saved);
   } catch (e) {
     console.error(e);
   }
@@ -145,6 +152,7 @@ els.chooseFolder.addEventListener('click', async () => {
       startIn: dirHandle || 'desktop',
     });
     dirHandle = handle;
+    fileIndex = null;
     await idb.set('dirHandle', handle);
     updateDestLabel();
     setStatus(`Destination set to "${handle.name}".`, 'ok');
@@ -155,17 +163,196 @@ els.chooseFolder.addEventListener('click', async () => {
 
 els.clearFolder.addEventListener('click', async () => {
   dirHandle = null;
+  fileIndex = null;
   await idb.del('dirHandle');
   updateDestLabel();
   setStatus('Using the default Downloads folder.', 'ok');
 });
 
 els.save.addEventListener('click', save);
+els.saveChanges.addEventListener('click', saveChanges);
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 's') {
     e.preventDefault();
-    save();
+    openFile ? saveChanges() : save();
   }
+});
+
+// ---------- opening existing files ----------
+
+function splitName(fileName) {
+  const i = fileName.lastIndexOf('.');
+  return i > 0 ? [fileName.slice(0, i), fileName.slice(i + 1)] : [fileName, ''];
+}
+
+function setOpenFile(file) {
+  openFile = file;
+  const editing = !!file;
+  els.editing.classList.toggle('hidden', !editing);
+  els.saveChanges.classList.toggle('hidden', !editing);
+  els.save.classList.toggle('alt', editing);
+  els.save.textContent = editing ? 'Save as new file' : 'Save';
+  if (editing) {
+    els.editingName.textContent = file.path;
+    els.saveChanges.textContent = `Save changes to ${file.handle.name}`;
+  }
+}
+
+async function loadFile(handle, path) {
+  const file = await handle.getFile();
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error(`"${file.name}" is ${(file.size / 1048576).toFixed(1)} MB, too large to edit here.`);
+  }
+  const text = await file.text();
+  if (text.includes('\u0000')) {
+    throw new Error(`"${file.name}" looks like a binary file, not text.`);
+  }
+  if (openFile && els.content.value !== openFile.originalText &&
+      !confirm(`Discard unsaved changes to ${openFile.handle.name}?`)) {
+    return;
+  }
+
+  els.content.value = text;
+  const [base, ext] = splitName(file.name);
+  els.filename.value = base;
+  if (ext) {
+    const known = [...els.ext.options].some((o) => o.value === ext.toLowerCase());
+    els.ext.value = known ? ext.toLowerCase() : CUSTOM;
+    if (!known) els.customExt.value = ext;
+    els.customExtRow.classList.toggle('hidden', known);
+  }
+
+  const entry = { handle, path, lastModified: file.lastModified, originalText: text };
+  setOpenFile(entry);
+  await idb.set('openFile', entry);
+  persist({ draftText: text, draftName: base });
+  setStatus(`Opened ${path}`, 'ok');
+}
+
+els.openFile.addEventListener('click', async () => {
+  try {
+    const [handle] = await window.showOpenFilePicker({
+      id: 'text-file-saver-open',
+      startIn: dirHandle || 'desktop',
+      multiple: false,
+    });
+    // Show the path relative to the chosen folder when the file lives inside it.
+    const parts = dirHandle ? await dirHandle.resolve(handle) : null;
+    const path = parts ? `${dirHandle.name}/${parts.join('/')}` : handle.name;
+    await loadFile(handle, path);
+  } catch (e) {
+    if (e.name !== 'AbortError') setStatus('Could not open file: ' + e.message, 'err');
+  }
+});
+
+els.closeFile.addEventListener('click', () => {
+  if (els.content.value !== openFile.originalText &&
+      !confirm(`Discard unsaved changes to ${openFile.handle.name}?`)) {
+    return;
+  }
+  setOpenFile(null);
+  idb.del('openFile');
+  els.content.value = '';
+  els.filename.value = '';
+  persist({ draftText: '', draftName: '' });
+  setStatus('');
+});
+
+// --- search within the chosen folder ---
+
+const MAX_FILES = 5000;
+const MAX_DEPTH = 4;
+const SKIP_DIRS = new Set(['node_modules', '.git', '.venv', '__pycache__']);
+let fileIndex = null; // [{ path, handle }]
+
+async function buildIndex() {
+  const out = [];
+  async function walk(dir, prefix, depth) {
+    for await (const [name, h] of dir.entries()) {
+      if (out.length >= MAX_FILES) return;
+      if (name.startsWith('.')) continue;
+      const path = prefix ? `${prefix}/${name}` : name;
+      if (h.kind === 'file') out.push({ path, handle: h });
+      else if (depth < MAX_DEPTH && !SKIP_DIRS.has(name)) await walk(h, path, depth + 1);
+    }
+  }
+  await walk(dirHandle, '', 0);
+  out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+}
+
+function renderResults(items, message) {
+  els.results.replaceChildren();
+  els.results.classList.remove('hidden');
+  if (message) {
+    const li = document.createElement('li');
+    li.className = 'muted';
+    li.textContent = message;
+    els.results.append(li);
+    return;
+  }
+  for (const item of items) {
+    const li = document.createElement('li');
+    li.textContent = item.path;
+    li.addEventListener('click', async () => {
+      els.results.classList.add('hidden');
+      try {
+        await loadFile(item.handle, `${dirHandle.name}/${item.path}`);
+      } catch (e) {
+        setStatus('Could not open file: ' + e.message, 'err');
+      }
+    });
+    els.results.append(li);
+  }
+}
+
+let searchSeq = 0;
+async function runSearch() {
+  const q = els.search.value.trim().toLowerCase();
+  if (!q) {
+    els.results.classList.add('hidden');
+    return;
+  }
+  if (!dirHandle) {
+    renderResults([], 'Choose a destination folder first, or use "Open file…".');
+    return;
+  }
+  const seq = ++searchSeq;
+  try {
+    if (!fileIndex) {
+      if (!(await ensurePermission(dirHandle))) {
+        renderResults([], `No permission to read "${dirHandle.name}".`);
+        return;
+      }
+      renderResults([], 'Indexing folder…');
+      fileIndex = await buildIndex();
+    }
+    if (seq !== searchSeq) return; // a newer keystroke took over
+    const terms = q.split(/\s+/);
+    const matches = fileIndex.filter((f) => {
+      const p = f.path.toLowerCase();
+      return terms.every((t) => p.includes(t));
+    });
+    if (!matches.length) renderResults([], 'No matching files.');
+    else renderResults(matches.slice(0, 100));
+  } catch (e) {
+    renderResults([], 'Search failed: ' + e.message);
+  }
+}
+
+let searchTimer;
+els.search.addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(runSearch, 150);
+});
+// Re-index on focus so files created since the last search show up.
+els.search.addEventListener('focus', () => {
+  fileIndex = null;
+  if (els.search.value.trim()) runSearch();
+});
+els.search.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') els.results.classList.add('hidden');
+  if (e.key === 'Enter') els.results.querySelector('li:not(.muted)')?.click();
 });
 
 // ---------- saving ----------
@@ -205,6 +392,38 @@ async function save() {
     setStatus('Save failed: ' + e.message, 'err');
   } finally {
     els.save.disabled = false;
+  }
+}
+
+async function saveChanges() {
+  if (!openFile) return;
+  setStatus('');
+  els.saveChanges.disabled = true;
+  try {
+    const { handle } = openFile;
+    if (!(await ensurePermission(handle))) {
+      throw new Error(`Permission to write to "${handle.name}" was denied.`);
+    }
+    // Warn if the file was changed by something else since it was opened.
+    const current = await handle.getFile();
+    if (current.lastModified !== openFile.lastModified &&
+        !confirm(`${handle.name} was changed outside this extension since you opened it. Overwrite it anyway?`)) {
+      return;
+    }
+    const text = els.content.value;
+    const writable = await handle.createWritable();
+    await writable.write(text);
+    await writable.close();
+
+    const saved = await handle.getFile();
+    openFile = { ...openFile, lastModified: saved.lastModified, originalText: text };
+    await idb.set('openFile', openFile);
+    setStatus(`Saved changes to ${openFile.path}`, 'ok');
+  } catch (e) {
+    console.error(e);
+    setStatus('Save failed: ' + e.message, 'err');
+  } finally {
+    els.saveChanges.disabled = false;
   }
 }
 

@@ -8,6 +8,20 @@
 <body>
   <h1>Text to File Saver</h1>
 
+  <fieldset>
+    <legend>Open existing file</legend>
+    <div class="row">
+      <input id="search" type="text" class="grow" placeholder="Search chosen folder…" autocomplete="off" />
+      <button id="openFile" type="button" class="secondary">Open file…</button>
+    </div>
+    <ul id="results" class="results hidden"></ul>
+  </fieldset>
+
+  <div id="editing" class="editing hidden">
+    <span>Editing <strong id="editingName"></strong></span>
+    <button id="closeFile" type="button" class="link">Close</button>
+  </div>
+
   <label for="content">Text</label>
   <textarea id="content" placeholder="Paste your text here…" spellcheck="false"></textarea>
 
@@ -45,6 +59,7 @@
     <input id="clearAfter" type="checkbox" /> Clear text after saving
   </label>
 
+  <button id="saveChanges" type="button" class="primary hidden">Save changes</button>
   <button id="save" type="button" class="primary">Save</button>
   <div id="status" role="status"></div>
 
